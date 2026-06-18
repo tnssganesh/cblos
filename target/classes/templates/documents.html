@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" 
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security" lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CBLOS — Document Management</title>
+  <link rel="stylesheet" th:href="@{/css/cblos.css}" />
+  <style>
+    .doc-form { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); margin: 20px 0; }
+    .doc-list { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); margin: 20px 0; }
+    .doc-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 15px; border: 1px solid #e0e0e0; border-radius: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+    .doc-item:hover { background: #f9f9f9; }
+    .doc-main { flex: 1; min-width: 0; }
+    .doc-actions { min-width: 190px; max-width: 240px; display: flex; flex-direction: column; align-items: flex-end; }
+    .doc-file-name { word-break: break-all; overflow-wrap: anywhere; }
+    .status-badge { padding: 4px 10px; border-radius: 14px; font-size: 12px; font-weight: 700; }
+    .status-pending { background: #fff3cd; color: #856404; }
+    .status-valid { background: #d4edda; color: #155724; }
+    .status-rejected { background: #f8d7da; color: #721c24; }
+    .check-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="logo">CBLOS</div>
+    <nav>
+      <a href="/dashboard" style="color: white; text-decoration: none; margin-left: 16px;">Dashboard</a>
+      <form method="post" th:action="@{/logout}" style="display: inline;">
+        <button type="submit" style="background: none; border: none; color: white; cursor: pointer; margin-left: 16px; font-size: 14px;">
+          Logout
+        </button>
+      </form>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div id="review-capability-default" style="display:none;"></div>
+    <th:block sec:authorize="hasRole('MANAGER') or hasRole('DIRECTOR') or hasRole('ADMIN')">
+      <div id="review-capability-manager" style="display:none;"></div>
+    </th:block>
+
+    <button onclick="window.location.href='/dashboard'" class="btn-back">← Back to Dashboard</button>
+    <h1>Document Management</h1>
+    <p>Upload 3 required documents: ID Proof, Bank Statement, and Income Proof. Manager/Director must validate them before loan approval.</p>
+
+    <!-- Search Documents by Loan Application ID (First block for Ops) -->
+    <div class="doc-list" sec:authorize="hasAnyRole('MANAGER','DIRECTOR','ADMIN')">
+      <h2>Search Uploaded Documents by Loan Application ID</h2>
+
+      <div style="margin-bottom: 15px;">
+        <label for="appFilter" style="display: block; margin-bottom: 8px; font-weight: 600;">Loan Application ID</label>
+        <div style="display: grid; grid-template-columns: 1fr auto; gap: 10px;">
+          <select id="appFilter" style="padding: 10px; border: 1px solid #d0d5dd; border-radius: 6px;">
+            <option value="">-- Select Application --</option>
+          </select>
+          <button type="button" onclick="refreshDocumentData()" class="btn btn-primary">Search</button>
+        </div>
+        <div style="margin-top:10px; display:flex; gap:10px; flex-wrap:wrap;">
+          <button type="button" onclick="loadAllUploadedDocuments()" class="btn btn-primary">View All Uploaded Documents</button>
+          <button type="button" onclick="clearDocumentSearch()" class="btn">Clear Search</button>
+        </div>
+      </div>
+
+      <div id="all-documents-list" style="margin-bottom:15px;"></div>
+      <div id="documents-list"></div>
+    </div>
+
+    <!-- Upload Form (USER only) -->
+    <div class="doc-form" sec:authorize="hasRole('USER')">
+      <h2>Upload Required Documents</h2>
+      <div style="margin-bottom:12px;">
+        <label for="appId" style="display: block; margin-bottom: 8px; font-weight: 600;">Application ID *</label>
+        <select id="appId" name="appId" required style="width: 100%; padding: 10px; border: 1px solid #d0d5dd; border-radius: 6px;">
+          <option value="">-- Select Application --</option>
+        </select>
+      </div>
+
+      <div id="doc-message"></div>
+
+      <div style="display:grid; grid-template-columns: 1fr; gap: 12px; margin-top: 12px;">
+        <div class="doc-item">
+          <div style="flex:1;">
+            <div style="font-weight:700;">ID Proof</div>
+            <div id="status-ID_PROOF" style="font-size:12px; color: var(--muted);">Not uploaded</div>
+            <input type="file" id="file-ID_PROOF" accept=".pdf,.png,.jpg,.jpeg,.xls,.xlsx" style="margin-top:8px;" />
+          </div>
+          <button type="button" class="btn btn-primary" onclick="uploadFixedDoc('ID_PROOF')">Upload / Replace</button>
+        </div>
+
+        <div class="doc-item">
+          <div style="flex:1;">
+            <div style="font-weight:700;">Bank Statement</div>
+            <div id="status-BANK_STATEMENT" style="font-size:12px; color: var(--muted);">Not uploaded</div>
+            <input type="file" id="file-BANK_STATEMENT" accept=".pdf,.png,.jpg,.jpeg,.xls,.xlsx" style="margin-top:8px;" />
+          </div>
+          <button type="button" class="btn btn-primary" onclick="uploadFixedDoc('BANK_STATEMENT')">Upload / Replace</button>
+        </div>
+
+        <div class="doc-item">
+          <div style="flex:1;">
+            <div style="font-weight:700;">Income Proof</div>
+            <div id="status-INCOME_PROOF" style="font-size:12px; color: var(--muted);">Not uploaded</div>
+            <input type="file" id="file-INCOME_PROOF" accept=".pdf,.png,.jpg,.jpeg,.xls,.xlsx" style="margin-top:8px;" />
+          </div>
+          <button type="button" class="btn btn-primary" onclick="uploadFixedDoc('INCOME_PROOF')">Upload / Replace</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="doc-form" sec:authorize="hasAnyRole('MANAGER','DIRECTOR','ADMIN')">
+      <h2>Document Review Panel</h2>
+      <p style="margin:0; color: var(--muted);">As approver, you can review submitted documents and validate/reject them. Upload is restricted to users.</p>
+    </div>
+
+    <div class="doc-list">
+      <h2>Required Document Checklist</h2>
+      <div id="checklist"></div>
+    </div>
+
+    <!-- Documents List (User view) -->
+    <div class="doc-list" sec:authorize="hasRole('USER')">
+      <h2>Documents by Application</h2>
+      
+      <div style="margin-bottom: 15px;">
+        <label for="appFilter" style="display: block; margin-bottom: 8px; font-weight: 600;">Filter by Application ID</label>
+        <div style="display: grid; grid-template-columns: 1fr auto; gap: 10px;">
+          <select id="appFilter" style="padding: 10px; border: 1px solid #d0d5dd; border-radius: 6px;">
+            <option value="">-- Select Application --</option>
+          </select>
+          <button onclick="refreshDocumentData()" class="btn btn-primary">Search</button>
+        </div>
+      </div>
+
+      <div id="documents-list"></div>
+    </div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/utils.js"></script>
+  <script>
+    const canReviewDocuments = !!document.getElementById('review-capability-manager');
+
+    async function uploadFixedDoc(documentType) {
+      const appId = parseInt(document.getElementById('appId')?.value);
+      const input = document.getElementById(`file-${documentType}`);
+      const file = input?.files?.[0];
+      const messageDiv = document.getElementById('doc-message');
+
+      try {
+        if (!appId) throw new Error('Please select application ID first.');
+        if (!file) throw new Error('Please choose a file to upload.');
+
+        await DocumentAPI.upload(appId, documentType, file);
+        messageDiv.innerHTML = `<div class="alert info">✓ ${documentType} uploaded/updated successfully. Pending reviewer validation.</div>`;
+
+        // Keep filter synced with selected application so list/checklist refresh always works
+        const appFilter = document.getElementById('appFilter');
+        if (appFilter) {
+          appFilter.value = String(appId);
+        }
+
+        // Keep selected file visible to avoid confusing "No file chosen" UX
+        // input.value = '';
+        refreshDocumentData();
+      } catch (error) {
+        messageDiv.innerHTML = '<div class="alert error">✗ Error: ' + error.message + '</div>';
+      }
+    }
+
+    function updateFixedDocStatus(documents) {
+      const map = {};
+      (documents || []).forEach(d => {
+        if (!map[d.documentType] || (d.documentId > map[d.documentType].documentId)) {
+          map[d.documentType] = d;
+        }
+      });
+
+      ['ID_PROOF', 'BANK_STATEMENT', 'INCOME_PROOF'].forEach(type => {
+        const el = document.getElementById(`status-${type}`);
+        if (!el) return;
+        const d = map[type];
+        if (!d) {
+          el.innerHTML = 'Not uploaded';
+          return;
+        }
+        const st = (d.documentStatus || 'PENDING').toUpperCase();
+        el.innerHTML = `Status: <strong>${st}</strong> | Uploaded: ${d.uploadDate || '-'} ${d.reviewedBy ? `| Reviewed by ${d.reviewedBy}` : ''}`;
+      });
+    }
+
+    async function reviewDocument(documentId, approved) {
+      try {
+        const comments = prompt(approved ? 'Validation comments (optional):' : 'Rejection reason:') || '';
+        await DocumentAPI.review(documentId, approved, comments);
+        refreshDocumentData();
+      } catch (error) {
+        alert('Review failed: ' + error.message);
+      }
+    }
+
+    async function loadChecklist(appId) {
+      const container = document.getElementById('checklist');
+
+      if (!appId) {
+        container.innerHTML = '<p style="color: var(--muted);">Select an application to view required documents.</p>';
+        return;
+      }
+
+      try {
+        const data = await DocumentAPI.getChecklist(parseInt(appId));
+        const required = data.requiredDocuments || [];
+        const validated = new Set(data.validatedDocuments || []);
+        const submitted = new Set(data.submittedDocuments || []);
+
+        let requiredHtml = '<ul style="margin:0; padding-left: 18px;">';
+        required.forEach(type => {
+          let label = '⏳ Pending Upload';
+          let color = '#856404';
+          if (validated.has(type)) {
+            label = '✓ Validated';
+            color = '#155724';
+          } else if (submitted.has(type)) {
+            label = '⌛ Uploaded, awaiting manager review';
+            color = '#0c5460';
+          }
+          requiredHtml += `<li style="margin-bottom:6px;"><strong>${type}</strong> — <span style="color:${color};">${label}</span></li>`;
+        });
+        requiredHtml += '</ul>';
+
+        container.innerHTML = `
+          <div class="check-grid">
+            <div>
+              <h3 style="margin-top: 0;">Required for this loan</h3>
+              ${requiredHtml}
+            </div>
+            <div>
+              <h3 style="margin-top: 0;">Approval Readiness</h3>
+              <p><strong>Missing Required:</strong> ${(data.missingRequiredDocuments || []).join(', ') || 'None'}</p>
+              <p><strong>Pending Manager Review:</strong> ${(data.pendingRequiredReview || []).join(', ') || 'None'}</p>
+              <p style="font-weight:700; color:${data.eligibleForApproval ? '#155724' : '#721c24'};">
+                ${data.eligibleForApproval ? '✓ Eligible for Manager Approval' : '✗ Not Eligible for Approval Yet'}
+              </p>
+            </div>
+          </div>
+        `;
+      } catch (error) {
+        container.innerHTML = `<div class="alert error">${error.message}</div>`;
+      }
+    }
+
+    // Load documents
+    function renderDocuments(documents, targetId, emptyMessage) {
+      const container = document.getElementById(targetId);
+      if (!container) return;
+
+      if (!documents || documents.length === 0) {
+        container.innerHTML = `<p style="color: var(--muted);">${emptyMessage}</p>`;
+        return;
+      }
+
+      let html = '<div style="display: flex; flex-direction: column; gap: 10px;">';
+
+      documents.forEach(doc => {
+        const status = (doc.documentStatus || 'PENDING').toUpperCase();
+        const statusClass = status === 'VALID' ? 'status-valid' : status === 'REJECTED' ? 'status-rejected' : 'status-pending';
+        const hasViewableFile = doc.filePath && doc.filePath !== 'LINKED_ONLY';
+        const viewFileLink = hasViewableFile
+          ? `<a class="btn" style="padding:6px 10px; font-size:12px; border:1px solid #0b5ed7; color:#0b5ed7; text-decoration:none;" href="/api/documents/file/${doc.documentId}" target="_blank" rel="noopener">View File</a>`
+          : '';
+
+        const reviewBlock = `
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            ${viewFileLink}
+            <button class="btn btn-primary" style="padding:6px 10px; font-size:12px;" onclick="reviewDocument(${doc.documentId}, true)">Validate</button>
+            <button class="btn" style="padding:6px 10px; font-size:12px; border:1px solid #d92027; color:#d92027;" onclick="reviewDocument(${doc.documentId}, false)">Reject</button>
+          </div>
+        `;
+
+        html += `
+          <div class="doc-item">
+            <div class="doc-main">
+              <div style="font-weight: 600;">${doc.documentType}</div>
+              <div style="color: var(--muted); font-size: 12px;">
+                Application ID: ${doc.applicationId || '-'}<br/>
+                Uploaded: ${doc.uploadDate ? formatDate(doc.uploadDate) : '-'}<br/>
+                Uploaded by: ${doc.uploadedBy || '-'}<br/>
+                File: <span class="doc-file-name">${doc.filePath || '-'}</span><br/>
+                Review: ${doc.reviewComments || 'Pending review'}
+              </div>
+            </div>
+            <div class="doc-actions">
+              <span class="status-badge ${statusClass}">${status}</span>
+              <div style="margin-top:8px; font-size:12px; color:var(--muted);">
+                ${doc.reviewedBy ? `By ${doc.reviewedBy} on ${doc.reviewedDate || '-'}` : ''}
+              </div>
+              <div style="margin-top:8px;">${canReviewDocuments ? reviewBlock : ''}</div>
+            </div>
+          </div>
+        `;
+      });
+
+      html += '</div>';
+      container.innerHTML = html;
+    }
+
+    async function filterDocuments() {
+      const appId = document.getElementById('appFilter').value;
+      const container = document.getElementById('documents-list');
+
+      if (!appId) {
+        container.innerHTML = '<p style="color: var(--muted);">Enter an application ID to view documents.</p>';
+        return;
+      }
+
+      showLoading('documents-list');
+
+      try {
+        const documents = await DocumentAPI.getByApplication(parseInt(appId));
+        updateFixedDocStatus(documents);
+        renderDocuments(documents, 'documents-list', 'No documents found for this application.');
+      } catch (error) {
+        showError('documents-list', error.message);
+      }
+    }
+
+    async function loadAllUploadedDocuments() {
+      if (!canReviewDocuments) return;
+
+      const filtered = document.getElementById('documents-list');
+      if (filtered) {
+        filtered.innerHTML = '<p style="color: var(--muted);">Select an application ID to view filtered documents.</p>';
+      }
+
+      showLoading('all-documents-list');
+      try {
+        const documents = await DocumentAPI.getAllUploaded();
+        renderDocuments(documents, 'all-documents-list', 'No uploaded documents found yet.');
+      } catch (error) {
+        showError('all-documents-list', error.message);
+      }
+    }
+
+    function clearDocumentSearch() {
+      const appFilter = document.getElementById('appFilter');
+      if (appFilter) appFilter.value = '';
+      const docs = document.getElementById('documents-list');
+      if (docs) docs.innerHTML = '<p style="color: var(--muted);">Search by application ID to view filtered documents.</p>';
+      const allDocs = document.getElementById('all-documents-list');
+      if (allDocs) allDocs.innerHTML = '<p style="color: var(--muted);">No documents loaded. Select an application ID or click "View All Uploaded Documents".</p>';
+      loadChecklist('');
+    }
+
+    function refreshDocumentData() {
+      const appId = document.getElementById('appFilter').value;
+      if (appId) {
+        const allDocs = document.getElementById('all-documents-list');
+        if (allDocs) allDocs.innerHTML = '';
+        loadChecklist(appId);
+        filterDocuments();
+      } else {
+        const docs = document.getElementById('documents-list');
+        if (docs) docs.innerHTML = '<p style="color: var(--muted);">Search by application ID to view filtered documents.</p>';
+        loadChecklist('');
+      }
+    }
+
+    // Load all applications for reference
+    async function loadApplications() {
+      try {
+        const applications = await LoanAPI.getAll();
+        const appSelect = document.getElementById('appId');
+        const filterSelect = document.getElementById('appFilter');
+        
+        applications.forEach(app => {
+          if (appSelect) {
+            const option1 = document.createElement('option');
+            option1.value = app.applicationId;
+            option1.textContent = `${app.applicationId} - ${app.companyName} ($${app.loanAmount})`;
+            appSelect.appendChild(option1);
+          }
+          
+          if (filterSelect) {
+            const option2 = document.createElement('option');
+            option2.value = app.applicationId;
+            option2.textContent = `${app.applicationId} - ${app.companyName} ($${app.loanAmount})`;
+            filterSelect.appendChild(option2);
+          }
+        });
+      } catch (error) {
+        console.error('Error loading applications:', error);
+      }
+    }
+
+    document.getElementById('appFilter')?.addEventListener('change', (e) => {
+      const appId = e.target.value;
+      if (appId) {
+        const allDocs = document.getElementById('all-documents-list');
+        if (allDocs) allDocs.innerHTML = '';
+        loadChecklist(appId);
+        filterDocuments();
+      } else {
+        loadChecklist('');
+        const docs = document.getElementById('documents-list');
+        if (docs) docs.innerHTML = '<p style="color: var(--muted);">Search by application ID to view filtered documents.</p>';
+      }
+    });
+
+    document.getElementById('appId')?.addEventListener('change', (e) => {
+      const appId = e.target.value;
+      if (appId) {
+        document.getElementById('appFilter').value = appId;
+        loadChecklist(appId);
+      }
+    });
+
+    // Load on page load
+    window.addEventListener('load', () => {
+      loadApplications();
+      loadChecklist('');
+
+      const docs = document.getElementById('documents-list');
+      if (docs) {
+        docs.innerHTML = '<p style="color: var(--muted);">Search by application ID to view filtered documents.</p>';
+      }
+
+      if (canReviewDocuments) {
+        const allDocs = document.getElementById('all-documents-list');
+        if (allDocs) {
+          allDocs.innerHTML = '<p style="color: var(--muted);">No documents loaded. Select an application ID or click "View All Uploaded Documents".</p>';
+        }
+      }
+    });
+  </script>
+</body>
+</html>

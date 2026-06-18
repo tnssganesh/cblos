@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" 
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security" lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CBLOS — Reports</title>
+  <link rel="stylesheet" th:href="@{/css/cblos.css}" />
+  <style>
+    .stat-card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); text-align: center; }
+    .stat-value { font-size: 32px; font-weight: 700; color: var(--brand-primary); margin: 10px 0; }
+    .stat-label { color: var(--muted); font-size: 14px; }
+    .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; margin: 20px 0; }
+    .chart-placeholder { background: #f5f7fb; padding: 40px; border-radius: 8px; text-align: center; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="logo">CBLOS</div>
+    <nav>
+      <a href="/dashboard" style="color: white; text-decoration: none; margin-left: 16px;">Dashboard</a>
+      <form method="post" th:action="@{/logout}" style="display: inline;">
+        <button type="submit" style="background: none; border: none; color: white; cursor: pointer; margin-left: 16px; font-size: 14px;">
+          Logout
+        </button>
+      </form>
+    </nav>
+  </header>
+
+  <main class="container">
+    <button onclick="window.location.href='/dashboard'" class="btn-back">← Back to Dashboard</button>
+    <h1>Reports</h1>
+    <p>View system statistics and reports</p>
+
+    <!-- Loan Status Statistics -->
+    <div style="background: white; padding: 20px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); margin: 20px 0;">
+      <h2>Loan Status Statistics</h2>
+      <div id="loan-stats"></div>
+    </div>
+
+    <!-- Loan Statistics Grid -->
+    <div class="stat-grid" id="stats-grid"></div>
+
+    <!-- Disbursement Report -->
+    <div style="background: white; padding: 20px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); margin: 20px 0;">
+      <h2>Disbursement Report</h2>
+      <button onclick="loadDisbursementReport()" class="btn btn-primary" style="margin-bottom: 15px;">Load Report</button>
+      <div id="disbursement-summary" style="margin-bottom: 12px;"></div>
+      <div id="disbursement-report"></div>
+    </div>
+
+    <!-- Application Trend -->
+    <div style="background: white; padding: 20px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); margin: 20px 0;">
+      <h2>Recent Applications</h2>
+      <div id="applications-report"></div>
+    </div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/utils.js"></script>
+  <script>
+    // Load loan status statistics
+    async function loadLoanStats() {
+      try {
+        const stats = await ReportsAPI.getLoanStatusStats();
+        
+        let statsHtml = '<div class="stat-grid">';
+        
+        // Convert array to stats
+        if (Array.isArray(stats) && stats.length > 0) {
+          stats.forEach(stat => {
+            statsHtml += `
+              <div class="stat-card">
+                <div class="stat-label">${stat.status || stat}</div>
+                <div class="stat-value">${stat.count || 0}</div>
+              </div>
+            `;
+          });
+        } else if (typeof stats === 'object') {
+          Object.keys(stats).forEach(key => {
+            statsHtml += `
+              <div class="stat-card">
+                <div class="stat-label">${key}</div>
+                <div class="stat-value">${stats[key] || 0}</div>
+              </div>
+            `;
+          });
+        }
+        
+        statsHtml += '</div>';
+        document.getElementById('loan-stats').innerHTML = statsHtml;
+
+        // Load applications summary
+        loadApplicationsSummary();
+      } catch (error) {
+        document.getElementById('loan-stats').innerHTML = `<p style="color: red;">Error: ${error.message}</p>`;
+      }
+    }
+
+    // Load disbursement report
+    async function loadDisbursementReport() {
+      const container = document.getElementById('disbursement-report');
+      showLoading('disbursement-report');
+
+      try {
+        const [report, summary] = await Promise.all([
+          ReportsAPI.getDisbursementReport(),
+          ReportsAPI.getDisbursementSummary()
+        ]);
+
+        document.getElementById('disbursement-summary').innerHTML =
+          `<strong>Total Disbursements:</strong> ${summary.count || 0} &nbsp; | &nbsp; <strong>Total Amount:</strong> ${formatCurrency(summary.totalAmount || 0)}`;
+        
+        if (!report || (Array.isArray(report) && report.length === 0)) {
+          container.innerHTML = '<p style="color: var(--muted);">No disbursements recorded.</p>';
+          return;
+        }
+
+        let html = '<table style="width: 100%; border-collapse: collapse;">';
+        html += '<thead style="background: var(--brand-primary); color: white;"><tr>';
+        html += '<th style="padding: 12px; text-align: left; border: 1px solid #ddd;">ID</th>';
+        html += '<th style="padding: 12px; text-align: left; border: 1px solid #ddd;">Application</th>';
+        html += '<th style="padding: 12px; text-align: left; border: 1px solid #ddd;">Amount</th>';
+        html += '<th style="padding: 12px; text-align: left; border: 1px solid #ddd;">Status</th>';
+        html += '<th style="padding: 12px; text-align: left; border: 1px solid #ddd;">Date</th>';
+        html += '</tr></thead><tbody>';
+
+        const items = Array.isArray(report) ? report : [report];
+        items.forEach((item, idx) => {
+          const bg = idx % 2 === 0 ? 'white' : '#f9f9f9';
+          html += `<tr style="background: ${bg};">`;
+          html += `<td style="padding: 12px; border: 1px solid #ddd;">${item.disbursementId || 'N/A'}</td>`;
+          html += `<td style="padding: 12px; border: 1px solid #ddd;">${item.applicationId || 'N/A'}</td>`;
+          html += `<td style="padding: 12px; border: 1px solid #ddd;">${formatCurrency(item.disbursedAmount || 0)}</td>`;
+          html += `<td style="padding: 12px; border: 1px solid #ddd;">COMPLETED</td>`;
+          html += `<td style="padding: 12px; border: 1px solid #ddd;">${formatDate(item.disbursementDate)}</td>`;
+          html += '</tr>';
+        });
+
+        html += '</tbody></table>';
+        container.innerHTML = html;
+      } catch (error) {
+        showError('disbursement-report', error.message);
+      }
+    }
+
+    // Load applications summary
+    async function loadApplicationsSummary() {
+      try {
+        const applications = await LoanAPI.getAll();
+        const container = document.getElementById('applications-report');
+        
+        if (!applications || applications.length === 0) {
+          container.innerHTML = '<p style="color: var(--muted);">No applications found.</p>';
+          return;
+        }
+
+        // Sort by date and take last 10
+        const recent = applications
+          .sort((a, b) => new Date(b.submissionDate) - new Date(a.submissionDate))
+          .slice(0, 10);
+
+        let html = '<table style="width: 100%; border-collapse: collapse;">';
+        html += '<thead style="background: var(--brand-primary); color: white;"><tr>';
+        html += '<th style="padding: 12px; text-align: left; border: 1px solid #ddd;">Application ID</th>';
+        html += '<th style="padding: 12px; text-align: left; border: 1px solid #ddd;">Applicant</th>';
+        html += '<th style="padding: 12px; text-align: left; border: 1px solid #ddd;">Loan Amount</th>';
+        html += '<th style="padding: 12px; text-align: left; border: 1px solid #ddd;">Status</th>';
+        html += '<th style="padding: 12px; text-align: left; border: 1px solid #ddd;">Date Submitted</th>';
+        html += '</tr></thead><tbody>';
+
+        recent.forEach((app, idx) => {
+          const bg = idx % 2 === 0 ? 'white' : '#f9f9f9';
+          html += `<tr style="background: ${bg};">`;
+          html += `<td style="padding: 12px; border: 1px solid #ddd;">${app.applicationId}</td>`;
+          html += `<td style="padding: 12px; border: 1px solid #ddd;">${app.companyName}</td>`;
+          html += `<td style="padding: 12px; border: 1px solid #ddd;">${formatCurrency(app.loanAmount)}</td>`;
+          html += `<td style="padding: 12px; border: 1px solid #ddd;">${app.status}</td>`;
+          html += `<td style="padding: 12px; border: 1px solid #ddd;">${formatDate(app.submissionDate)}</td>`;
+          html += '</tr>';
+        });
+
+        html += '</tbody></table>';
+        container.innerHTML = html;
+      } catch (error) {
+        console.error('Error loading applications:', error);
+      }
+    }
+
+    // Load on page load
+    window.addEventListener('load', () => {
+      loadLoanStats();
+    });
+  </script>
+</body>
+</html>

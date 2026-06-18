@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" 
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security" lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CBLOS — Loan Applications</title>
+  <link rel="stylesheet" th:href="@{/css/cblos.css}" />
+  <style>
+    .tab-buttons { display: flex; gap: 10px; margin-bottom: 20px; }
+    .tab-button {
+      background: #e9ecef;
+      border: none;
+      padding: 10px 16px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 600;
+      transition: all 0.3s;
+    }
+    .tab-button.active {
+      background: var(--brand-accent);
+      color: white;
+    }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+    .form-section { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); margin: 20px 0; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="logo">CBLOS</div>
+    <nav>
+      <a href="/dashboard" style="color: white; text-decoration: none; margin-left: 16px;">Dashboard</a>
+      <form method="post" th:action="@{/logout}" style="display: inline;">
+        <button type="submit" style="background: none; border: none; color: white; cursor: pointer; margin-left: 16px; font-size: 14px;">
+          Logout
+        </button>
+      </form>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div id="ops-loan-view" style="display:none;" sec:authorize="hasAnyRole('MANAGER','DIRECTOR','ADMIN')"></div>
+    <div style="margin-bottom: 20px;">
+      <button onclick="window.location.href='/dashboard'" class="btn-back">← Back to Dashboard</button>
+      <h1>Loan Applications</h1>
+    </div>
+    
+    <!-- Tab Navigation -->
+    <div class="tab-buttons">
+      <button class="tab-button active" sec:authorize="hasAnyRole('MANAGER','DIRECTOR','ADMIN')" onclick="showTab('list-tab')">View All Applications</button>
+      <button class="tab-button active" sec:authorize="hasRole('USER')" onclick="showTab('create-tab')">Apply for Loan</button>
+    </div>
+
+    <!-- Tab: View All Applications -->
+    <div id="list-tab" class="tab-content active" sec:authorize="hasAnyRole('MANAGER','DIRECTOR','ADMIN')">
+      <div id="applications-list"></div>
+    </div>
+
+    <!-- Tab: Create New Application -->
+    <div id="create-tab" class="tab-content active" sec:authorize="hasRole('USER')">
+      <div class="form-section">
+        <h2>Apply for Loan</h2>
+        <form id="applicationForm">
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+            <div>
+              <label for="companyName">Company Name *</label>
+              <input type="text" id="companyName" name="companyName" required style="width: 100%; padding: 10px; border: 1px solid #d0d5dd; border-radius: 6px; margin-top: 5px;" />
+            </div>
+            <div>
+              <label for="loanType">Loan Type *</label>
+              <select id="loanType" name="loanType" required style="width: 100%; padding: 10px; border: 1px solid #d0d5dd; border-radius: 6px; margin-top: 5px;">
+                <option value="">Select Loan Type</option>
+                <option value="Working Capital">Working Capital</option>
+                <option value="Term Loan">Term Loan</option>
+                <option value="Equipment Financing">Equipment Financing</option>
+                <option value="Real Estate">Real Estate</option>
+                <option value="Trade Finance">Trade Finance</option>
+              </select>
+            </div>
+            <div>
+              <label for="loanAmount">Loan Amount ($) *</label>
+              <input type="number" id="loanAmount" name="loanAmount" min="0" step="0.01" required style="width: 100%; padding: 10px; border: 1px solid #d0d5dd; border-radius: 6px; margin-top: 5px;" />
+            </div>
+            <div>
+              <label for="annualIncome">Annual Income ($) *</label>
+              <input type="number" id="annualIncome" name="annualIncome" min="0" step="0.01" required style="width: 100%; padding: 10px; border: 1px solid #d0d5dd; border-radius: 6px; margin-top: 5px;" />
+            </div>
+          </div>
+
+          <div id="form-message"></div>
+
+          <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 20px;">Apply for Loan</button>
+        </form>
+      </div>
+    </div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/utils.js"></script>
+  <script>
+    const canViewAllLoans = !!document.getElementById('ops-loan-view');
+
+    // Tab switching
+    function showTab(tabId) {
+      document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
+      document.querySelectorAll('.tab-button').forEach(btn => btn.classList.remove('active'));
+      document.getElementById(tabId).classList.add('active');
+      event.target.classList.add('active');
+      
+      if (tabId === 'list-tab') {
+        loadApplications();
+      }
+    }
+
+    // Load all applications
+    async function loadApplications() {
+      const container = document.getElementById('applications-list');
+      showLoading('applications-list');
+
+      try {
+        const applications = await LoanAPI.getAll();
+        
+        if (!applications || applications.length === 0) {
+          container.innerHTML = '<p style="text-align: center; color: var(--muted); padding: 40px;">No applications found.</p>';
+          return;
+        }
+
+        const columns = [
+          { key: 'applicationId', label: 'Application ID' },
+          { key: 'companyName', label: 'Company Name' },
+          { key: 'loanType', label: 'Loan Type' },
+          { key: 'loanAmount', label: 'Loan Amount', format: formatCurrency },
+          { key: 'status', label: 'Status', format: getStatusBadge },
+          { key: 'submissionDate', label: 'Date', format: formatDate }
+        ];
+
+        container.innerHTML = createTable(applications, columns);
+      } catch (error) {
+        showError('applications-list', error.message);
+      }
+    }
+
+    // Submit new application
+    document.getElementById('applicationForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      
+      const messageDiv = document.getElementById('form-message');
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      
+      try {
+        disableButton(submitBtn, true);
+        
+        const formData = getFormData('applicationForm');
+        
+        // Convert string values to appropriate types
+        const applicationData = {
+          companyName: formData.companyName,
+          loanType: formData.loanType,
+          loanAmount: parseFloat(formData.loanAmount),
+          annualIncome: parseFloat(formData.annualIncome)
+        };
+
+        const result = await LoanAPI.submit(applicationData);
+        
+        messageDiv.innerHTML = '<div class="alert info">✓ Application submitted successfully! Application ID: ' + result.applicationId + '</div>';
+        clearForm('applicationForm');
+        
+        setTimeout(() => {
+          messageDiv.innerHTML = '';
+          if (canViewAllLoans) {
+            showTab('list-tab');
+            loadApplications();
+          }
+        }, 2000);
+      } catch (error) {
+        messageDiv.innerHTML = '<div class="alert error">✗ Error: ' + error.message + '</div>';
+      } finally {
+        enableButton(submitBtn, 'Apply for Loan');
+      }
+    });
+
+    // Load applications on page load
+    window.addEventListener('load', () => {
+      if (canViewAllLoans) {
+        loadApplications();
+      }
+    });
+  </script>
+</body>
+</html>

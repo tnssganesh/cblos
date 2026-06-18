@@ -1,0 +1,12 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Run Spring Boot Application",
+			"type": "shell",
+			"command": ".\\mvnw.cmd --% spring-boot:run -Dmaven.test.skip=true",
+			"isBackground": true,
+			"problemMatcher": []
+		}
+	]
+}

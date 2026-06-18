@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CBLOS — Login</title>
+  <link rel="stylesheet" th:href="@{/css/cblos.css}" />
+</head>
+<body class="auth-body">
+  <div class="auth-container">
+    <div class="auth-card">
+      <div class="brand">
+        <h1>CBLOS</h1>
+      </div>
+
+      <h2>Sign in</h2>
+
+      <div th:if="${param.error}" class="alert error">
+        Invalid username or password.
+      </div>
+      <div th:if="${param.logout}" class="alert info">
+        You have been logged out.
+      </div>
+
+      <form method="post" th:action="@{/login}">
+        <div class="field">
+          <label for="username">Username</label>
+          <input id="username" name="username" type="text" autocomplete="username" required />
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required />
+        </div>
+
+        <button class="btn btn-primary" type="submit">Sign in</button>
+      </form>
+
+      <div class="hint">
+        <p>Try <code>user/password</code> or <code>admin/admin123</code></p>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

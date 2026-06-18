@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" 
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security" lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CBLOS — Disbursement</title>
+  <link rel="stylesheet" th:href="@{/css/cblos.css}" />
+  <style>
+    .disburse-form { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); margin: 20px 0; }
+    .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 15px; }
+    .timeline { margin: 30px 0; }
+    .timeline-item { display: flex; gap: 20px; margin-bottom: 20px; }
+    .timeline-dot { width: 12px; height: 12px; background: var(--brand-primary); border-radius: 50%; margin-top: 6px; }
+    .timeline-content { background: white; padding: 15px; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); flex: 1; }
+    .schedule-wrap { margin-top: 12px; overflow-x: auto; border: 1px solid #e5e7eb; border-radius: 8px; }
+    .schedule-table { width: 100%; border-collapse: collapse; min-width: 780px; }
+    .schedule-table th, .schedule-table td { padding: 8px 10px; border-bottom: 1px solid #eef2f7; text-align: right; font-size: 13px; }
+    .schedule-table th:first-child, .schedule-table td:first-child,
+    .schedule-table th:nth-child(2), .schedule-table td:nth-child(2) { text-align: left; }
+    .schedule-table th { background: #f8fafc; color: #334155; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="logo">CBLOS</div>
+    <nav>
+      <a href="/dashboard" style="color: white; text-decoration: none; margin-left: 16px;">Dashboard</a>
+      <form method="post" th:action="@{/logout}" style="display: inline;">
+        <button type="submit" style="background: none; border: none; color: white; cursor: pointer; margin-left: 16px; font-size: 14px;">
+          Logout
+        </button>
+      </form>
+    </nav>
+  </header>
+
+  <main class="container">
+    <button onclick="window.location.href='/dashboard'" class="btn-back">← Back to Dashboard</button>
+    <h1>Disbursement Management</h1>
+    <p>Initiate and track loan disbursements</p>
+
+    <!-- Disbursement Form -->
+    <div class="disburse-form">
+      <h2>Initiate Disbursement</h2>
+      
+      <form id="disbursementForm">
+        <div class="form-row">
+          <div>
+            <label for="loanId" style="display: block; margin-bottom: 8px; font-weight: 600;">Loan Application ID *</label>
+            <select id="loanId" name="loanApplicationId" required style="width: 100%; padding: 10px; border: 1px solid #d0d5dd; border-radius: 6px;">
+              <option value="">-- Select Application --</option>
+            </select>
+          </div>
+          <div>
+            <label for="amount" style="display: block; margin-bottom: 8px; font-weight: 600;">Disbursement Amount ($) *</label>
+            <input type="number" id="amount" name="amount" min="0" step="0.01" required style="width: 100%; padding: 10px; border: 1px solid #d0d5dd; border-radius: 6px;" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div>
+            <label for="months" style="display: block; margin-bottom: 8px; font-weight: 600;">Tenure (Months) *</label>
+            <input type="number" id="months" name="months" min="1" max="360" required placeholder="e.g., 24" style="width: 100%; padding: 10px; border: 1px solid #d0d5dd; border-radius: 6px;" />
+          </div>
+          <div>
+            <label for="annualRate" style="display: block; margin-bottom: 8px; font-weight: 600;">Annual Interest Rate (%) *</label>
+            <input type="number" id="annualRate" name="annualRate" min="0.1" max="50" step="0.01" required placeholder="e.g., 11.50" style="width: 100%; padding: 10px; border: 1px solid #d0d5dd; border-radius: 6px;" />
+          </div>
+        </div>
+
+        <div id="disburse-message"></div>
+
+        <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 20px;">Initiate Disbursement</button>
+      </form>
+    </div>
+
+    <!-- Disbursement Status -->
+    <div style="background: white; padding: 20px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); margin: 20px 0;">
+      <h2>Disbursement Status</h2>
+      <div id="status-summary"></div>
+    </div>
+
+    <!-- Disbursement Timeline -->
+    <div style="background: white; padding: 20px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.1);">
+      <h2>Recent Disbursements</h2>
+      <div id="disbursements-list"></div>
+    </div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/utils.js"></script>
+  <script>
+    // Load applications
+    async function loadApplications() {
+      try {
+        const applications = await LoanAPI.getAll();
+        const select = document.getElementById('loanId');
+        
+        applications.forEach(app => {
+          const option = document.createElement('option');
+          option.value = app.applicationId;
+          option.textContent = `${app.applicationId} - ${app.companyName} ($${app.loanAmount})`;
+          select.appendChild(option);
+        });
+      } catch (error) {
+        console.error('Error loading applications:', error);
+      }
+    }
+
+    // Submit disbursement
+    document.getElementById('disbursementForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const messageDiv = document.getElementById('disburse-message');
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+
+      try {
+        disableButton(submitBtn, true);
+
+        const selectedApp = parseInt(document.getElementById('loanId').value);
+        const amount = parseFloat(document.getElementById('amount').value);
+        const months = parseInt(document.getElementById('months').value);
+        const annualRate = parseFloat(document.getElementById('annualRate').value);
+
+        const result = await DisbursementAPI.initiate(selectedApp, amount, months, annualRate);
+
+        messageDiv.innerHTML = '<div class="alert info">✓ Disbursement initiated successfully! ID: ' + (result.disbursementId || result.id || '') + '</div>';
+
+        document.getElementById('disbursementForm').reset();
+        if (selectedApp) loadDisbursementsForApp(selectedApp);
+
+        setTimeout(() => {
+          messageDiv.innerHTML = '';
+        }, 3000);
+      } catch (error) {
+        messageDiv.innerHTML = '<div class="alert error">✗ Error: ' + error.message + '</div>';
+      } finally {
+        enableButton(submitBtn, 'Initiate Disbursement');
+      }
+    });
+
+    // Load disbursements for a particular application and update UI
+    async function loadDisbursementsForApp(appId) {
+      const summary = document.getElementById('status-summary');
+      const list = document.getElementById('disbursements-list');
+      if (!appId) {
+        summary.innerHTML = '';
+        list.innerHTML = '';
+        return;
+      }
+      try {
+        const disbs = await DisbursementAPI.getByApplication(appId);
+        summary.innerHTML = `<p>Total disbursements: ${disbs.length}</p>`;
+        if (!disbs || disbs.length === 0) {
+          list.innerHTML = '<p style="color: var(--muted);">No disbursements yet for this application.</p>';
+          return;
+        }
+        let html = '';
+        disbs.forEach(d => {
+          const scheduleHtml = renderRepaymentSchedule(d.repaymentSchedule);
+          html += `<div class="timeline-item"><div class="timeline-dot"></div><div class="timeline-content">
+                     Amount: ${formatCurrency(d.disbursedAmount)}<br/>
+                     Date: ${formatDate(d.disbursementDate)}<br/>
+                     ${scheduleHtml}
+                   </div></div>`;
+        });
+        list.innerHTML = html;
+      } catch (err) {
+        console.error('Error loading disbursements', err);
+        summary.innerHTML = '<p style="color:red;">Failed to fetch disbursements.</p>';
+      }
+    }
+
+    function renderRepaymentSchedule(scheduleRaw) {
+      if (!scheduleRaw) return '<div style="margin-top:8px; color: var(--muted);">Schedule: N/A</div>';
+
+      let rows = scheduleRaw;
+      if (typeof rows === 'string') {
+        try {
+          rows = JSON.parse(rows);
+        } catch (e) {
+          return `<div style="margin-top:8px;"><strong>Schedule:</strong> <span style="color: var(--muted);">${scheduleRaw}</span></div>`;
+        }
+      }
+
+      if (!Array.isArray(rows) || rows.length === 0) {
+        return '<div style="margin-top:8px; color: var(--muted);">Schedule: N/A</div>';
+      }
+
+      let table = '<div style="margin-top:8px;"><strong>Repayment Schedule</strong></div>';
+      table += '<div class="schedule-wrap"><table class="schedule-table"><thead><tr>';
+      table += '<th>#</th><th>Due Date</th><th>Opening</th><th>Interest</th><th>Principal</th><th>Installment</th><th>Closing</th>';
+      table += '</tr></thead><tbody>';
+
+      rows.forEach(r => {
+        const opening = Number(r.openingBalance || 0);
+        const interest = Number(r.interestComponent || 0);
+        const principal = Number(r.principalComponent || 0);
+        const installment = Number(r.installment || 0);
+        const closing = Number(r.closingBalance || 0);
+
+        table += `<tr>
+          <td>${r.installmentNo ?? '-'}</td>
+          <td>${r.dueDate ? formatDate(r.dueDate) : '-'}</td>
+          <td>${formatCurrency(opening)}</td>
+          <td>${formatCurrency(interest)}</td>
+          <td>${formatCurrency(principal)}</td>
+          <td>${formatCurrency(installment)}</td>
+          <td>${formatCurrency(closing)}</td>
+        </tr>`;
+      });
+
+      table += '</tbody></table></div>';
+      return table;
+    }
+
+    // when selected application changes, refresh disbursements
+    document.getElementById('loanId')?.addEventListener('change', (e) => {
+      loadDisbursementsForApp(e.target.value);
+    });
+
+    // Display disbursements list
+    function displayDisbursementsList(applications) {
+      const container = document.getElementById('disbursements-list');
+      
+      if (!applications || applications.length === 0) {
+        container.innerHTML = '<p style="color: var(--muted);">No disbursement records.</p>';
+        return;
+      }
+
+      let html = '<table style="width: 100%; border-collapse: collapse;">';
+      html += '<thead style="background: var(--brand-primary); color: white;"><tr>';
+      html += '<th style="padding: 12px; text-align: left; border: 1px solid #ddd;">Application</th>';
+      html += '<th style="padding: 12px; text-align: left; border: 1px solid #ddd;">Applicant</th>';
+      html += '<th style="padding: 12px; text-align: left; border: 1px solid #ddd;">Amount</th>';
+      html += '<th style="padding: 12px; text-align: left; border: 1px solid #ddd;">Status</th>';
+      html += '</tr></thead><tbody>';
+
+      applications.forEach((app, idx) => {
+        const bg = idx % 2 === 0 ? 'white' : '#f9f9f9';
+        const statusColor = app.status === 'COMPLETED' ? '#d4edda' : app.status === 'IN_PROGRESS' ? '#fff3cd' : '#e8f0ff';
+        const textColor = app.status === 'COMPLETED' ? '#155724' : app.status === 'IN_PROGRESS' ? '#856404' : '#0c5460';
+        
+        html += `<tr style="background: ${bg};">`;
+        html += `<td style="padding: 12px; border: 1px solid #ddd;">#${app.applicationId}</td>`;
+        html += `<td style="padding: 12px; border: 1px solid #ddd;">${app.companyName}</td>`;
+        html += `<td style="padding: 12px; border: 1px solid #ddd;">${formatCurrency(app.loanAmount)}</td>`;
+        html += `<td style="padding: 12px; border: 1px solid #ddd; background: ${statusColor}; color: ${textColor}; font-weight: 600;">${app.status}</td>`;
+        html += '</tr>';
+      });
+
+      html += '</tbody></table>';
+      container.innerHTML = html;
+    }
+
+    // Load on page load
+    window.addEventListener('load', () => {
+      loadApplications();
+    });
+  </script>
+</body>
+</html>

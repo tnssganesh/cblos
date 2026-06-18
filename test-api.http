@@ -1,0 +1,9 @@
+### Submit a Loan Application
+POST http://localhost:8088/api/loans/submit
+Content-Type: application/json
+
+{
+  "companyName": "Global Logistics Inc",
+  "loanType": "Asset Finance",
+  "loanAmount": 750000.00
+}

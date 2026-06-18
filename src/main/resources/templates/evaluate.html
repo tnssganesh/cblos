@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" 
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security" lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CBLOS — Credit Evaluation</title>
+  <link rel="stylesheet" th:href="@{/css/cblos.css}" />
+  <style>
+    .card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px; margin: 20px 0; }
+    .score-card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); text-align: center; }
+    .score-card .score-value { font-size: 36px; font-weight: 700; color: var(--brand-primary); margin: 10px 0; }
+    .score-card .score-label { color: var(--muted); font-size: 14px; margin-bottom: 10px; }
+    .approval-badge {
+      display: inline-block;
+      padding: 8px 16px;
+      border-radius: 20px;
+      font-weight: 600;
+      margin-top: 10px;
+    }
+    .badge-approved { background: #d4edda; color: #155724; }
+    .badge-pending { background: #fff3cd; color: #856404; }
+    .badge-rejected { background: #f8d7da; color: #721c24; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="logo">CBLOS</div>
+    <nav>
+      <a href="/dashboard" style="color: white; text-decoration: none; margin-left: 16px;">Dashboard</a>
+      <form method="post" th:action="@{/logout}" style="display: inline;">
+        <button type="submit" style="background: none; border: none; color: white; cursor: pointer; margin-left: 16px; font-size: 14px;">
+          Logout
+        </button>
+      </form>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div style="margin-bottom: 20px;">
+      <button onclick="window.location.href='/dashboard'" class="btn-back">← Back to Dashboard</button>
+      <h1>Credit Evaluation</h1>
+      <p>Analyze and evaluate creditworthiness of loan applications.</p>
+    </div>
+
+    <!-- Select Application -->
+    <div style="background: white; padding: 20px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); margin: 20px 0;">
+      <label for="appSelect" style="display: block; margin-bottom: 10px; font-weight: 600;">Select Application to Evaluate</label>
+      <div style="display: grid; grid-template-columns: 1fr auto; gap: 10px;">
+        <select id="appSelect" style="padding: 10px; border: 1px solid #d0d5dd; border-radius: 6px;">
+          <option value="">-- Select Application --</option>
+        </select>
+        <button onclick="runEvaluation()" class="btn btn-primary">Run Evaluation</button>
+      </div>
+    </div>
+
+    <!-- Error/Loading -->
+    <div id="eval-message"></div>
+
+    <!-- Evaluation Results -->
+    <div id="eval-results"></div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/utils.js"></script>
+  <script>
+    // Load applications
+    async function loadApplications() {
+      try {
+        const applications = await LoanAPI.getAll();
+        const select = document.getElementById('appSelect');
+        
+        applications.forEach(app => {
+          const option = document.createElement('option');
+          option.value = app.applicationId;
+          option.textContent = `${app.applicationId} - ${app.companyName} ($${app.loanAmount})`;
+          select.appendChild(option);
+        });
+      } catch (error) {
+        console.error('Error loading applications:', error);
+      }
+    }
+
+    // Run credit evaluation
+    async function runEvaluation() {
+      const appId = document.getElementById('appSelect').value;
+      if (!appId) {
+        showError('eval-message', 'Please select an application');
+        return;
+      }
+
+      const messageDiv = document.getElementById('eval-message');
+      const resultsDiv = document.getElementById('eval-results');
+      
+      try {
+        showLoading('eval-message');
+        resultsDiv.innerHTML = '';
+
+        const result = await CreditEvalAPI.run(appId);
+        messageDiv.innerHTML = '';
+
+        // Display results — score is a creditworthiness score: higher = better
+        // Grade A (≥0.85) = LOW risk, Grade B (≥0.75) = LOW-MEDIUM, Grade C (≥0.60) = MEDIUM, else HIGH
+        const riskLevel = result.riskScore >= 0.85 ? 'LOW'
+                        : result.riskScore >= 0.75 ? 'LOW-MEDIUM'
+                        : result.riskScore >= 0.60 ? 'MEDIUM'
+                        : result.riskScore >= 0.45 ? 'HIGH' : 'VERY HIGH';
+        const riskColor = riskLevel === 'LOW' ? '#4caf50'
+                        : riskLevel === 'LOW-MEDIUM' ? '#8bc34a'
+                        : riskLevel === 'MEDIUM' ? '#ff9800'
+                        : '#d92027';
+        const recommendation = result.recommendedAction || 'PENDING REVIEW';
+
+        let html = `
+          <div class="card-grid">
+            <div class="score-card">
+              <div class="score-label">Risk Score</div>
+              <div class="score-value" style="color: ${riskColor};">${(result.riskScore * 100).toFixed(1)}%</div>
+              <div class="approval-badge badge-${riskLevel === 'LOW' || riskLevel === 'LOW-MEDIUM' ? 'approved' : riskLevel === 'MEDIUM' ? 'pending' : 'rejected'}">${riskLevel} RISK</div>
+            </div>
+            <div class="score-card">
+              <div class="score-label">Debt-to-Income Ratio</div>
+              <div class="score-value">${(result.debtToIncomeRatio * 100).toFixed(1)}%</div>
+              <div style="color: var(--muted); font-size: 12px; margin-top: 10px;">Lower is better</div>
+            </div>
+            <div class="score-card">
+              <div class="score-label">Recommendation</div>
+              <div style="font-weight: 600; margin-top: 10px;">${recommendation}</div>
+            </div>
+          </div>
+
+          <div style="background: white; padding: 20px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); margin: 20px 0;">
+            <h3>Evaluation Details</h3>
+            <dl style="display: grid; grid-template-columns: auto 1fr; gap: 10px 20px;">
+              <dt style="font-weight: 600;">Evaluation ID:</dt>
+              <dd>${result.id}</dd>
+              <dt style="font-weight: 600;">Application ID:</dt>
+              <dd>${result.applicationId}</dd>
+              <dt style="font-weight: 600;">Risk Score:</dt>
+              <dd>${(result.riskScore * 100).toFixed(2)}%</dd>
+              <dt style="font-weight: 600;">DTI Ratio:</dt>
+              <dd>${(result.debtToIncomeRatio * 100).toFixed(2)}%</dd>
+              <dt style="font-weight: 600;">Evaluated At:</dt>
+              <dd>${formatDate(result.evaluationDate)}</dd>
+            </dl>
+          </div>
+        `;
+
+        resultsDiv.innerHTML = html;
+      } catch (error) {
+        showError('eval-message', error.message);
+      }
+    }
+
+    // Load on page load
+    window.addEventListener('load', () => {
+      loadApplications();
+    });
+  </script>
+</body>
+</html>
